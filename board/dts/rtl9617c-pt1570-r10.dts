@@ -35,8 +35,9 @@
 #include <dt-bindings/leds/common.h>
 
 / {
-	model = "Youhua PT1570-R10 (RTL9617C, 4xGE, UBI)";
-	compatible = "youhua,pt1570-r10", "realtek,rtl9617c";
+	model = "Youhua PT1570-H10 (RTL9617C, 2.5GE + 4xGE, UBI)";
+	compatible = "youhua,pt1570-h10", "youhua,pt1570-r10", "realtek,rtl9617c";
+
 
 	aliases {
 		serial0 = &uart0;
@@ -188,16 +189,28 @@
 	phy1: ethernet-phy@1 {
 		reg = <1>;
 	};
+
 	phy2: ethernet-phy@2 {
 		reg = <2>;
 	};
+
 	phy3: ethernet-phy@3 {
 		reg = <3>;
 	};
+
 	phy4: ethernet-phy@4 {
 		reg = <4>;
 	};
+
+	phy6: ethernet-phy@6 {
+		compatible = "ethernet-phy-ieee802.3-c45";
+		reg = <6>;
+		reset-gpios = <&gpio_bank4 0 GPIO_ACTIVE_LOW>;
+		reset-assert-us = <20000>;
+		reset-deassert-us = <100000>;
+	};
 };
+
 
 &ni {
 	memory-region = <&lan_deepq>;
@@ -239,6 +252,14 @@
 			nvmem-cell-names = "mac-address";
 			phy-mode = "internal";
 			phy-handle = <&phy4>;
+		};
+		port@6 {
+			reg = <6>;
+			label = "lan5";
+			nvmem-cells = <&base_mac 5>;
+			nvmem-cell-names = "mac-address";
+			phy-mode = "sgmii";
+			phy-handle = <&phy6>;
 		};
 	};
 };
