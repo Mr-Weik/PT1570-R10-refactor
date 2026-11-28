@@ -25,6 +25,7 @@ define Device/youhua_pt1570_r10
 	kmod-gpio-button-hotplug kmod-usb3 kmod-usb-storage kmod-usb-storage-uas \
 	block-mount kmod-fs-vfat kmod-fs-ext4 kmod-nls-utf8 \
 	luci luci-ssl luci-proto-ppp luci-app-firewall uhttpd uhttpd-mod-ubus \
+	kmod-phy-realtek \
 	firewall4 dnsmasq
   KERNEL := kernel-bin | gzip
   KERNEL_INITRAMFS := kernel-bin | gzip | \
