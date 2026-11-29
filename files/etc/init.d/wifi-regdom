@@ -40,9 +40,9 @@ _normalize_24g_radio() {
 	config_get channel "$sec" channel
 	case "$channel" in
 		''|auto)
-			# 驱动推导出的 auto 在 R10 上没能广播 2.4G，落到固定信道 6
+			# 驱动推导出的 auto 在 H10 上没能广播 2.4G，落到固定信道 6
 			uci -q set "wireless.$sec.channel=6"
-			logger -t wifi-regdom "$sec: 2.4G channel '$channel' -> 6 (R10 default)"
+			logger -t wifi-regdom "$sec: 2.4G channel '$channel' -> 6 (H10 default)"
 			WIFI24_CHANGED=1
 			;;
 		*[!0-9]*)
@@ -63,7 +63,7 @@ _normalize_24g_radio() {
 	case "$htmode" in
 		''|auto|*80*|*160*|*320*|*6G*)
 			uci -q set "wireless.$sec.htmode=HT20"
-			logger -t wifi-regdom "$sec: 2.4G htmode='$htmode' -> HT20 (R10 default)"
+			logger -t wifi-regdom "$sec: 2.4G htmode='$htmode' -> HT20 (H10 default)"
 			WIFI24_CHANGED=1
 			;;
 	esac

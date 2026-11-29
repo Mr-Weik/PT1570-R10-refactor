@@ -115,7 +115,7 @@ fi
 NI_PORT="$WRT/target/linux/rtl9617c/files-6.18/drivers/net/ethernet/realtek/rtl9617c/ni/ni_port.c"
 [ -f "$NI_PORT" ] || fail "找不到 $NI_PORT（上游 NI 驱动路径变了？）"
 
-if grep -q 'PT1570-R10.*EEE' "$NI_PORT"; then
+if grep -q 'PT1570-H10.*EEE' "$NI_PORT"; then
   echo "NI EEE/LPI 已禁用，跳过"
 else
 python3 - "$NI_PORT" <<'PY'
@@ -136,7 +136,7 @@ for b in blocks:
                          % (b.strip(), n))
 
 replacement = (
-    '\t\t/* PT1570-R10: EEE/LPI disabled - 4xGE link flapping on refactor. */\n'
+    '\t\t/* PT1570-H10: EEE/LPI disabled - GE link flapping on refactor. */\n'
     '\t\t/* lpi_capabilities / lpi_interfaces / lpi_timer_default removed. */\n'
 )
 # blocks[0] 原位换成注释，其余三行直接删掉。
@@ -144,7 +144,7 @@ text = text.replace(blocks[0], replacement, 1)
 for b in blocks[1:]:
     text = text.replace(b, '', 1)
 p.write_text(text, encoding='utf-8', newline='\n')
-print('patched ni_port.c: EEE/LPI capabilities removed (4xGE link flap)')
+print('patched ni_port.c: EEE/LPI capabilities removed (GE link flap)')
 PY
 fi
 
@@ -152,7 +152,7 @@ fi
   || fail 'ni_port.c 仍声明 lpi_capabilities（EEE 未关闭）'
 ! grep -q 'config->lpi_interfaces' "$NI_PORT" \
   || fail 'ni_port.c 仍声明 lpi_interfaces（EEE 未关闭）'
-grep -q 'PT1570-R10: EEE/LPI disabled' "$NI_PORT" \
+grep -q 'PT1570-H10: EEE/LPI disabled' "$NI_PORT" \
   || fail 'ni_port.c 缺少 EEE 禁用标记'
 echo "NI_EEE_DISABLED=True"
 

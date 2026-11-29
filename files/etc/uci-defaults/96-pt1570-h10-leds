@@ -1,0 +1,82 @@
+#!/bin/sh
+# PT1570-H10：面板 LAN 灯跟随真实网口。
+#
+# 面板共 5 个 RJ45（用户 2026-11-29 确认）：
+#   1 = 2.5G（外置 RTL8221B，PHY 自带灯 LED_EPHY0，不是 SoC GPIO 灯）
+#   2 / 3 / 4 = 千兆（内部 GPHY，链路灯 LED_EPHY1 / LED_EPHY2 / LED_EPHY3）
+#   5 = 灰色单独标识的电话口 (FXS)
+#
+# 端口映射（与 board/dts/rtl9617c-pt1570-h10.dts 的 ethernet-ports 同源）：
+#   panel 2  <-> NI port@1 (MDIO 2) <-> netdev lan2 <-> LED_EPHY1 (gpio_bank0 pin3)
+#   panel 3  <-> NI port@2 (MDIO 3) <-> netdev lan3 <-> LED_EPHY2 (gpio_bank0 pin1)
+#   panel 4  <-> NI port@3 (MDIO 4) <-> netdev lan4 <-> LED_EPHY3 (gpio_bank0 pin0)
+#   panel 1  <-> NI port@6 (MDIO 6) <-> netdev lan1 <-> RTL8221B LED0（PHY 侧）
+#
+# 依据：
+#   * 上游 lyq1996/rtl9617c-openwrt 的 rtl9617c-pt1500-h10-2p5g.dts（同为
+#     「友华 H10 + 外置 2.5G」）用 port@1/2/3 -> lan2/lan3/lan4、
+#     port@6 -> lan1，与本表一致。
+#   * 上游 lyq1996/rtl9617c-uboot 的 board/youhua/pt1570-h10-cu/desc-2p5g.c
+#     给出面板灯物理顺序（真机逐位确认）：千兆口4=EPHY3、千兆口3=EPHY2、
+#     千兆口2=EPHY1。
+#
+# ⚠️ 上游 target/linux/rtl9617c/base-files/etc/board.d/01_leds 里**没有**
+#    youhua,pt1570-h10 分支（只有 pt1500-h10-2p5g 和 tianyi-tyfza1-2p5g），
+#    所以 OpenWrt 不会为本板自动生成任何 LAN 灯的 UCI 段。本脚本负责
+#    **从零创建**这三个段；没有这一步的话，三个千兆口的链路灯永远不亮。
+#
+#    面板 1（2.5G）不归本脚本管：它的灯由 RTL8221B 的 LED 引擎驱动，
+#    DTS 里 phy_2p5g 的 leds 子节点已用 function = LED_FUNCTION_LAN 描述。
+[ "$(board_name)" = "youhua,pt1570-h10" ] || exit 0
+
+. /lib/functions.sh
+. /lib/functions/uci-defaults.sh
+
+changed=0
+
+# 灯段名 -> netdev。段名带 led_lan 前缀，与 uci-defaults.sh 里
+# ucidef_set_led_netdev 的 "led_$1" 命名约定一致，避免和别的段撞名。
+bind_led() {
+	sec="$1"
+	want_dev="$2"
+	want_name="$3"
+
+	cur_dev="$(uci -q get "system.$sec.dev" || true)"
+	cur_name="$(uci -q get "system.$sec.name" || true)"
+
+	# 已被绑定到别的网口 -> 认为是用户改过，不碰
+	case "$cur_dev" in
+		''|"$want_dev") ;;
+		*) return 0 ;;
+	esac
+
+	# 名字已被用户改成别的 -> 不碰
+	case "$cur_name" in
+		''|"$want_name"|"${want_name} "*) ;;
+		*) return 0 ;;
+	esac
+
+	# 段不存在就建，存在就改。
+	#
+	# ⚠️ 必须先 `uci set system.$sec=led` 声明**段类型**，再写 option。
+	#    真机验证（ImmortalWrt 6.18.65, busybox uci）：
+	#      uci set system.led_lan2.name=LAN2   -> "uci: Invalid argument"，退出码 1
+	#    因为 /etc/config/system 里还没有任何 `config led` 段，uci 不知道
+	#    该把 led_lan2 归到哪个类型下。少了这一句，整个灯段**静默丢失**
+	#    （用 uci -q 更会连报错都看不到），三个千兆口的链路灯永远不亮。
+	uci -q delete "system.$sec" 2>/dev/null
+	uci set "system.$sec=led" || return 0
+	uci set "system.$sec.name=$want_name" || return 0
+	uci set "system.$sec.sysfs=LED_EPHY${4}" || return 0
+	uci set "system.$sec.trigger=netdev" || return 0
+	uci set "system.$sec.dev=$want_dev" || return 0
+	uci set "system.$sec.mode=link tx rx" || return 0
+	changed=1
+}
+
+bind_led led_lan2 lan2 LAN2 1
+bind_led led_lan3 lan3 LAN3 2
+bind_led led_lan4 lan4 LAN4 3
+
+[ "${changed:-0}" = "1" ] && uci commit system
+exit 0

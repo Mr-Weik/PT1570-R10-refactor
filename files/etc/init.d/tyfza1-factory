@@ -1,6 +1,6 @@
 #!/bin/sh /etc/rc.common
 
-# PT1570-R10 factory 卷数据提取（纯 refactor 口径，2026-11-26 精简）。
+# PT1570-H10 factory 卷数据提取（纯 refactor 口径，2026-11-26 精简）。
 #
 # 2026-11-25 切上游 rtw89 mac80211 backport + AP 固件包后，WiFi 校准改为
 # DTS nvmem cell 直读 factory 卷（wifi_cal_radio0/1，偏移 0x2000/0x3000），
@@ -8,7 +8,7 @@
 # 任何消费者读取，连同 tyfza1/ 下整套射频表/固件 bin 一并删除。
 # 本脚本现在只做仍被使用的三件事：
 #   1) PON factory（mode/serial/onu_mac）-> /var/run/tyfza1-factory/pon_factory
-#   2) 基础 MAC -> 写入 lan1..lan5（DTS nvmem 之外的运行时兜底）
+#   2) 基础 MAC -> 写入 lan1..lan4（DTS nvmem 之外的运行时兜底）
 #   3) BOSA 光模块校准 + A2H 数据 -> /tmp/tyfza1-factory/rtl9617c/
 #
 # factory 卷布局（RTLFACT1 魔数，已真机验证）：

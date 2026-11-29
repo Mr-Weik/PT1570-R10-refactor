@@ -17,16 +17,16 @@ ASSETS="${ASSETS:-$GITHUB_WORKSPACE}"
 # ---- 机型选择：来自 workflow_dispatch 的 target_model 输入 ----
 # 只编所选机型；其余机型在下面第 5 节统一关闭。
 # 2026-11-25 纯 refactor：上游 refactor 线只剩两个机型（pt1500-h10-2p5g /
-# tianyi-tyfza1-2p5g），4GE 板定义已被删除；加上我们注入的 R10 共三个。
-ALL_DEVICES="youhua_pt1570_r10 tianyi_tyfza1_2p5g youhua_pt1500_h10_2p5g"
-PROFILE="${TARGET_MODEL:-youhua_pt1570_r10}"
+# tianyi-tyfza1-2p5g），4GE 板定义已被删除；加上我们注入的 H10 共三个。
+ALL_DEVICES="youhua_pt1570_h10 tianyi_tyfza1_2p5g youhua_pt1500_h10_2p5g"
+PROFILE="${TARGET_MODEL:-youhua_pt1570_h10}"
 case " $ALL_DEVICES " in
   *" $PROFILE "*) ;;
   *) fail "未知机型 '$PROFILE'（可选：$ALL_DEVICES）" ;;
 esac
 # 主机名/SSID 默认值跟随机型（仍可用环境变量覆盖）
 case "$PROFILE" in
-  youhua_pt1570_r10)      MODEL_LABEL="PT1570-R10" ;;
+  youhua_pt1570_h10)      MODEL_LABEL="PT1570-H10" ;;
   tianyi_tyfza1_2p5g)     MODEL_LABEL="TYFZA1-2.5G" ;;
   youhua_pt1500_h10_2p5g) MODEL_LABEL="PT1500-H10" ;;
 esac
@@ -65,31 +65,34 @@ else
   echo "::warning::未找到 $CFG，跳过默认值修改"
 fi
 
-echo "---- [1a/7] 02_network: R10 板级 LAN/WAN ----"
-# 上游 02_network 只有 h10 / tianyi 两个 case，R10 会落到 *) 分支打印
-# "Unsupported hardware. Network interfaces not initialized" 并且不建桥，
+echo "---- [1a/7] 02_network: H10 板级 LAN/WAN ----"
+# 上游 02_network 只有 pt1500-h10 / tianyi 两个 case，PT1570-H10 会落到 *) 分支
+# 打印 "Unsupported hardware. Network interfaces not initialized" 并且不建桥，
 # 首次启动 /etc/config/network 里没有 br-lan(lan1-4)，LAN 口全废。
+#
+# H10 的网口是 lan1(2.5G) + lan2/lan3/lan4(千兆) —— 共 4 个 netdev，
+# WAN 侧是 pon0（由 PON 包/用户自行配置，本仓库不写默认 WAN）。
 NET="target/linux/rtl9617c/base-files/etc/board.d/02_network"
 if [ -f "$NET" ]; then
   python3 - "$NET" <<'PY'
 import sys
 path = sys.argv[1]
 src = open(path, encoding="utf-8").read()
-if 'youhua,pt1570-r10)' in src:
-    print("  OK   02_network 已含 R10 case")
+if 'youhua,pt1570-h10)' in src:
+    print("  OK   02_network 已含 H10 case")
 else:
     needle = '\t*)\n\t\techo "Unsupported hardware. Network interfaces not initialized"\n'
     if needle not in src:
         sys.exit("ERROR: 02_network 默认分支锚点不存在（上游模板变了）")
-    ins = ('\tyouhua,pt1570-r10)\n'
+    ins = ('\tyouhua,pt1570-h10)\n'
            '\t\tucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "pon0"\n'
            '\t\t;;\n')
     src = src.replace(needle, ins + needle, 1)
     open(path, "w", encoding="utf-8").write(src)
-    print("  OK   02_network 注入 R10 LAN/WAN case")
+    print("  OK   02_network 注入 H10 LAN/WAN case")
 PY
-  grep -q 'youhua,pt1570-r10)' "$NET" \
-    || fail "02_network R10 case 注入失败"
+  grep -q 'youhua,pt1570-h10)' "$NET" \
+    || fail "02_network H10 case 注入失败"
 else
   fail "未找到 $NET（不是 rtl9617c 源码树？）"
 fi
@@ -98,7 +101,7 @@ echo "---- [1b/7] 无线模板（SSID 分频段 / 首启启用） ----"
 # ---- 1b. 无线默认值：首启即启用 + 分频段 SSID ----
 # mac80211.uc 是 /etc/config/wireless 的生成器，必须改掉的行为：
 #   默认把 wifi-iface 写成 disabled='1'（只有 board.json 带 wlan.defaults
-#   才启用，R10 没有），结果"刷完看不到任何 SSID"。
+#   才启用，H10 没有），结果"刷完看不到任何 SSID"。
 if [ -f "$WIFI_UC" ]; then
   command -v python3 >/dev/null 2>&1 \
     || fail "改写 mac80211.uc 需要 python3"
@@ -158,7 +161,7 @@ echo "---- [1c/7] 2.4G 开机兜底脚本 ----"
 # 编译期改的是"生成器"，前提是刷机时选"不保留配置"；否则 /etc/config/wireless
 # 不会重新生成，等于没改。这里在首启阶段再兜一次。
 # 注意：协议（htmode）与信道同样交还驱动推导，兜底脚本不做钉死 —— 与原厂一致。
-WIFI24=files/etc/uci-defaults/97-pt1570-r10-wifi24
+WIFI24=files/etc/uci-defaults/97-pt1570-h10-wifi24
 test -f "$WIFI24" \
   || fail "缺少 $WIFI24（2.4G 只有编译期改写，重启后可能回退）"
 grep -qE "country='?CN" "$WIFI24" \
@@ -348,16 +351,16 @@ grep -q '^CONFIG_MTD_ROOTFS_ROOT_DEV=y$' target/linux/generic/config-6.18 \
 echo "  OK   UIMAGE_FIT_BLK + MTD_ROOTFS_ROOT_DEV"
 
 # 板级注入核验
-grep -q "SUPPORTED_DEVICES += youhua,pt1570-r10" target/linux/rtl9617c/image/Makefile \
+grep -q "SUPPORTED_DEVICES += youhua,pt1570-h10" target/linux/rtl9617c/image/Makefile \
   || fail "image/Makefile 缺少 SUPPORTED_DEVICES"
-n_platform_board=$(grep -cE '^[[:space:]]*youhua,pt1570-r10\)$' \
+n_platform_board=$(grep -cE '^[[:space:]]*youhua,pt1570-h10\)$' \
   target/linux/rtl9617c/base-files/lib/upgrade/platform.sh || true)
 [ "$n_platform_board" -eq 2 ] \
-  || fail "platform.sh 合法 R10 case 分支 $n_platform_board 处（应为 2：check + upgrade）"
-! grep -qE '^[[:space:]]*youhua,pt1570-r10[[:space:]]*\|' \
+  || fail "platform.sh 合法 H10 case 分支 $n_platform_board 处（应为 2：check + upgrade）"
+! grep -qE '^[[:space:]]*youhua,pt1570-h10[[:space:]]*\|' \
   target/linux/rtl9617c/base-files/lib/upgrade/platform.sh \
-  || fail "platform.sh 存在 youhua,pt1570-r10 | 伪分支（Web 升级会失败）"
-test -f target/linux/rtl9617c/dts/rtl9617c-pt1570-r10.dts \
+  || fail "platform.sh 存在 youhua,pt1570-h10 | 伪分支（Web 升级会失败）"
+test -f target/linux/rtl9617c/dts/rtl9617c-pt1570-h10.dts \
   || fail "DTS 缺失"
 echo "  OK   DTS + image/Makefile + platform.sh"
 
@@ -385,17 +388,28 @@ for sym in kmod-rtw89-8852ce rtl8852ce-ap-firmware \
 done
 grep -q '^CONFIG_MTD_UBI_NVMEM=y$' target/linux/rtl9617c/config-6.18 \
   || fail "config-6.18 缺 CONFIG_MTD_UBI_NVMEM=y（factory 校准读不到）"
-DTS=target/linux/rtl9617c/dts/rtl9617c-pt1570-r10.dts
+DTS=target/linux/rtl9617c/dts/rtl9617c-pt1570-h10.dts
 grep -q 'realtek,ap-firmware' "$DTS" \
-  || fail "R10 DTS 缺 realtek,ap-firmware（5G AP 固件不会被选用）"
+  || fail "H10 DTS 缺 realtek,ap-firmware（5G AP 固件不会被选用）"
 grep -q 'reset-gpios = <&gpio_bank3 5 GPIO_ACTIVE_LOW>' "$DTS" \
   && grep -q 'reset-gpios = <&gpio_bank3 6 GPIO_ACTIVE_LOW>' "$DTS" \
-  || fail "R10 DTS 缺 PCIe PERST# reset-gpios（WiFi 卡停在复位态，无 wlan）"
+  || fail "H10 DTS 缺 PCIe PERST# reset-gpios（WiFi 卡停在复位态，无 wlan）"
 grep -q 'wifi_cal_radio0' "$DTS" && grep -q 'wifi_cal_radio1' "$DTS" \
-  || fail "R10 DTS 未绑定 factory 校准 cell（radio0/radio1）"
+  || fail "H10 DTS 未绑定 factory 校准 cell（radio0/radio1）"
 grep -q '#include "rtk-taurus.dtsi"' "$DTS" \
-  || fail "R10 DTS 未基于 rtk-taurus.dtsi（纯 refactor 要求）"
-echo "  OK   rtw89 kmod + AP 固件包 + Taurus DTS 校准链路"
+  || fail "H10 DTS 未基于 rtk-taurus.dtsi（纯 refactor 要求）"
+# 2.5G 口三件套（缺任一件 -> 2.5G 退化到 1G 或不工作）
+grep -q 'realtek,hisgmii' "$DTS" \
+  || fail "H10 DTS 缺 realtek,hisgmii（RTL8221B 不会被专用驱动接管）"
+grep -q 'realtek,serdes-option-mode = <1>' "$DTS" \
+  || fail "H10 DTS 缺 realtek,serdes-option-mode（SerDes 不切 HiSGMII）"
+grep -q 'phy-mode = "2500base-x"' "$DTS" \
+  || fail "H10 DTS 2.5G 口缺 phy-mode=2500base-x"
+grep -q 'phys = <&serdes>' "$DTS" \
+  || fail "H10 DTS 2.5G 口缺 phys=<&serdes>（MAC 不加 MAC_2500FD）"
+grep -q 'u-boot,version = "2026.07"' "$DTS" \
+  || fail "H10 DTS u-boot,version 不是 2026.07（fitblk 门闩）"
+echo "  OK   rtw89 kmod + AP 固件包 + Taurus DTS 校准链路 + 2.5G hisgmii 三件套"
 
 echo "===== key config ====="
 grep -E '^CONFIG_TARGET_(BOARD|SUBTARGET)=' .config || true

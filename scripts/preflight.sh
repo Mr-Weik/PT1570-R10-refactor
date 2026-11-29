@@ -1,6 +1,6 @@
 #!/bin/bash
 # ================================================================
-# preflight.sh —— PT1570-R10-CI 静态自检
+# preflight.sh —— PT1570-H10-CI 静态自检
 # 在仓库根目录运行；可选 env WRT=已注入的源码树 做第 8 节深度校验。
 # 任何 FAIL 都会让 CI 在编译前终止（workflow 第 12 步调用）。
 # ================================================================
@@ -16,23 +16,23 @@ sec()  { echo "=== $* ==="; }
 
 # ---------------------------------------------------------------
 sec "1. 项目结构完整性"
-# workflow 文件名不写死：用户可能在网页上传时改名（如 "Build PT1570-R10.yml"），
+# workflow 文件名不写死：用户可能在网页上传时改名（如 "Build PT1570-H10.yml"），
 # GitHub 不在乎文件名，只要内容对即可 —— 按"目录里至少一个 yml"检查。
 WF=$(find .github/workflows -maxdepth 1 -name '*.yml' -o -maxdepth 1 -name '*.yaml' 2>/dev/null | head -1)
 for f in diy-part1.sh diy-part2.sh \
-         configs/youhua_pt1570-r10.config \
+         configs/youhua_pt1570-h10.config \
          scripts/apply-board.sh scripts/overlay-theme.sh \
          scripts/patch-upstream.sh scripts/verify-fit-boot.py \
-         board/dts/rtl9617c-pt1570-r10.dts board/devices/pt1570-r10.mk.inc \
-         files/etc/uci-defaults/96-pt1570-r10-leds \
-         files/etc/uci-defaults/97-pt1570-r10-wifi24 \
-         files/etc/uci-defaults/98-pt1570-r10-wifi-stability \
-         files/etc/uci-defaults/99-pt1570-fit \
+         board/dts/rtl9617c-pt1570-h10.dts board/devices/pt1570-h10.mk.inc \
+         files/etc/uci-defaults/96-pt1570-h10-leds \
+         files/etc/uci-defaults/97-pt1570-h10-wifi24 \
+         files/etc/uci-defaults/98-pt1570-h10-wifi-stability \
+         files/etc/uci-defaults/99-pt1570-h10-fit \
          files/lib/firmware/regulatory.db \
          files/lib/firmware/regulatory.db.p7s \
          files/etc/hotplug.d/ieee80211/10-wifi-detect \
-         files/etc/uci-defaults/92-pt1570-r10-wifi-default \
-         files/etc/uci-defaults/92-pt1570-r10-wireless-country \
+         files/etc/uci-defaults/92-pt1570-h10-wifi-default \
+         files/etc/uci-defaults/92-pt1570-h10-wireless-country \
          files/etc/init.d/tyfza1-factory; do
   [ -f "$f" ] && ok "$f" || bad "缺 $f"
 done
@@ -87,7 +87,7 @@ sec "3. 旧 rtl_ax_ap WiFi 资产已清除（纯 refactor 口径）"
 
 # ---------------------------------------------------------------
 sec "4. 机型配置关键符号"
-CFG=configs/youhua_pt1570-r10.config
+CFG=configs/youhua_pt1570-h10.config
 for sym in CONFIG_TARGET_rtl9617c=y CONFIG_PACKAGE_fitblk=y \
            CONFIG_PACKAGE_rtl9617c-pon-control=y CONFIG_PACKAGE_luci-ssl=y \
            CONFIG_PACKAGE_uhttpd=y CONFIG_PACKAGE_luci=y \
@@ -199,7 +199,7 @@ sec "5. workflow 结构与防回归"
 if [ -z "$WF" ]; then
   bad "没有 workflow 文件可检查"
 else
-grep -q 'configs/youhua_pt1570-r10.config' "$WF" \
+grep -q 'configs/youhua_pt1570-h10.config' "$WF" \
   && ok "引用机型配置" || bad "未引用机型配置"
 grep -q 'diy-part1.sh' "$WF" && grep -q 'diy-part2.sh' "$WF" \
   && ok "diy 两段式已接入" || bad "workflow 未调用 diy 脚本"
@@ -209,7 +209,7 @@ grep -q 'diy-part1.sh' "$WF" && grep -q 'diy-part2.sh' "$WF" \
 ! grep -qi 'wifi_diag\|CONFIG_DEVMEM' "$WF" \
   && ok "无诊断模式残留" || bad "workflow 仍有 wifi_diag/DEVMEM"
 ! grep -q 'matrix:' "$WF" \
-  && ok "无 matrix（R10-only 固化）" || bad "不应再有 matrix"
+  && ok "无 matrix（H10-only 固化）" || bad "不应再有 matrix"
 grep -q 'Build PE firmware' "$WF" \
   && bad "仍有现场 PE 编译步骤（应由 overlay 的 pe-tx-code.h 提供）" \
   || ok "已删除现场 PE 编译（md5 校验在 diy-part2）"
@@ -268,7 +268,7 @@ if [ -f "$D2" ]; then
   grep -q 'command -v python3' "$D2" \
     && ok "改写前检查 python3（缺了会明确报错）" \
     || bad "diy-part2 未检查 python3"
-  W24=files/etc/uci-defaults/97-pt1570-r10-wifi24
+  W24=files/etc/uci-defaults/97-pt1570-h10-wifi24
   [ -f "$W24" ] \
     && ok "2.4G 开机兜底脚本在位" || bad "缺 $W24"
   grep -qE "country='?CN" "$W24" 2>/dev/null \
@@ -279,7 +279,7 @@ if [ -f "$D2" ]; then
   ! grep -q 'radio0' "$W24" 2>/dev/null \
     && ok "兜底脚本不碰 5G（无 radio0 直写）" || bad "兜底脚本出现 radio0 直写"
   # 断流缓解脚本（2026-11-16）：不踢空闲终端 + 统一 country=CN
-  W98=files/etc/uci-defaults/98-pt1570-r10-wifi-stability
+  W98=files/etc/uci-defaults/98-pt1570-h10-wifi-stability
   [ -f "$W98" ] \
     && ok "断流缓解脚本在位" || bad "缺 $W98"
   grep -q 'skip_inactivity_poll' "$W98" 2>/dev/null \
@@ -410,17 +410,17 @@ sec "6. rtw89 WiFi（纯 refactor: mac80211 backport + AP 固件包）"
 # 本仓库不再注入任何驱动源码/NCTL/固件内置；这里核验配置口径与 DTS 链路。
 for sym in kmod-rtw89-8852ce rtl8852ce-ap-firmware \
            kmod-rtw89-8192xbe rtl8192xbe-ap-firmware wpad-basic-mbedtls; do
-  grep -q "^CONFIG_PACKAGE_${sym}=y$" configs/youhua_pt1570-r10.config \
+  grep -q "^CONFIG_PACKAGE_${sym}=y$" configs/youhua_pt1570-h10.config \
     && ok "config 启用 CONFIG_PACKAGE_${sym}=y" \
     || bad "config 缺 CONFIG_PACKAGE_${sym}=y（上游 299da19 WiFi 方案）"
 done
-DTS=board/dts/rtl9617c-pt1570-r10.dts
+DTS=board/dts/rtl9617c-pt1570-h10.dts
 grep -q '#include "rtk-taurus.dtsi"' "$DTS" \
-  && ok "R10 DTS 基于 rtk-taurus.dtsi（纯 refactor）" \
-  || bad "R10 DTS 未基于 rtk-taurus.dtsi"
+  && ok "H10 DTS 基于 rtk-taurus.dtsi（纯 refactor）" \
+  || bad "H10 DTS 未基于 rtk-taurus.dtsi"
 grep -q 'realtek,ap-firmware' "$DTS" \
-  && ok "R10 DTS 5G 节点设 realtek,ap-firmware" \
-  || bad "R10 DTS 缺 realtek,ap-firmware（AP 固件不会被选用）"
+  && ok "H10 DTS 5G 节点设 realtek,ap-firmware" \
+  || bad "H10 DTS 缺 realtek,ap-firmware（AP 固件不会被选用）"
 # 2026-11-26 真机定案：双频都用 RFE54（eFEM）。
 # rtw8192xb_rfe_gpio() 只有 rfe_type > 50 才配 PAPE/TRSW/LNAON 的 GPIO 路由，
 # 写 50（iFEM）时外置 FEM 的 T/R 开关停在接收侧、PA 使能悬空，实测症状是
@@ -429,27 +429,73 @@ grep -q 'realtek,ap-firmware' "$DTS" \
 # 曾经的错判依据"旧厂商固件用 RFE50/PON_2G 表"，但那份固件同时带了 RFE50 与
 # RFE54 两套表（一套固件覆盖多板型），不能反推本板型号。
 [ "$(grep -c 'realtek,rfe-type = <54>' "$DTS")" -eq 2 ] \
-  && ok "R10 DTS 双频均为 RFE54（eFEM，PA/TRSW/LNAON GPIO 才会被路由）" \
-  || bad "R10 DTS RFE54 数量 != 2（双频都必须 eFEM，2.4G 写 50 会完全不出信号）"
+  && ok "H10 DTS 双频均为 RFE54（eFEM，PA/TRSW/LNAON GPIO 才会被路由）" \
+  || bad "H10 DTS RFE54 数量 != 2（双频都必须 eFEM，2.4G 写 50 会完全不出信号）"
 ! grep -q 'realtek,rfe-type = <50>' "$DTS" \
-  && ok "R10 DTS 无 RFE50（iFEM 不配 GPIO，2.4G TX 会全哑）" \
-  || bad "R10 DTS 仍残留 rfe-type=50（2.4G 会 RX 正常但完全不发射）"
+  && ok "H10 DTS 无 RFE50（iFEM 不配 GPIO，2.4G TX 会全哑）" \
+  || bad "H10 DTS 仍残留 rfe-type=50（2.4G 会 RX 正常但完全不发射）"
 grep -q 'reset-gpios = <&gpio_bank3 5 GPIO_ACTIVE_LOW>' "$DTS" \
   && grep -q 'reset-gpios = <&gpio_bank3 6 GPIO_ACTIVE_LOW>' "$DTS" \
-  && ok "R10 DTS 两路 PCIe PERST# 已配置（WiFi 卡可枚举）" \
-  || bad "R10 DTS 缺 PCIe PERST# reset-gpios（wlan 不会出现）"
+  && ok "H10 DTS 两路 PCIe PERST# 已配置（WiFi 卡可枚举）" \
+  || bad "H10 DTS 缺 PCIe PERST# reset-gpios（wlan 不会出现）"
 # 2026-11-26 上游 cd75278：pcie-taurus 读 "irq-affinity" 把父中断绑到指定 CPU。
 # 不写该属性驱动记 -1 直接跳过（不会失败），但两路 WiFi 的 MSI 就都压在 CPU0
 # 上和协议栈/软中断抢核。tianyi 板 DTS 也是 0/1 -> CPU1、CPU2，这里对齐。
 grep -q 'irq-affinity = <1>' "$DTS" && grep -q 'irq-affinity = <2>' "$DTS" \
-  && ok "R10 DTS 两路 PCIe 父中断绑核（pcie0->CPU1 / pcie1->CPU2，上游 cd75278）" \
-  || bad "R10 DTS 缺 irq-affinity（WiFi 中断全压在 CPU0）"
+  && ok "H10 DTS 两路 PCIe 父中断绑核（pcie0->CPU1 / pcie1->CPU2，上游 cd75278）" \
+  || bad "H10 DTS 缺 irq-affinity（WiFi 中断全压在 CPU0）"
 grep -q 'wifi_cal_radio0' "$DTS" && grep -q 'wifi_cal_radio1' "$DTS" \
-  && ok "R10 DTS 绑定双频 factory 校准 cell" \
-  || bad "R10 DTS 未绑定 wifi_cal_radio0/1"
-grep -q 'label = "lan1"' "$DTS" && grep -q 'label = "lan4"' "$DTS" \
-  && ok "R10 DTS 端口按面板丝印命名（lan1..lan4）" \
-  || bad "R10 DTS 缺端口 label（Taurus NI 驱动靠它命名）"
+  && ok "H10 DTS 绑定双频 factory 校准 cell" \
+  || bad "H10 DTS 未绑定 wifi_cal_radio0/1"
+# H10 面板 5 口：1=2.5G + 2/3/4=千兆 + 5=电话(FXS)。
+# 内部 GPHY 用 MDIO 2/3/4 -> port@1/2/3，port@0(MDIO 1) 未引到面板，
+# 因此网口只有 lan1..lan4 四个，其中 lan1 是 2.5G。
+for l in lan1 lan2 lan3 lan4; do
+  grep -q "label = \"$l\"" "$DTS" \
+    && ok "H10 DTS 端口 label 齐全（$l）" \
+    || bad "H10 DTS 缺端口 label $l（Taurus NI 驱动靠它命名）"
+done
+# 端口 ↔ 面板映射必须与上游已实测的同族定义 rtl9617c-pt1500-h10-2p5g.dts 一致：
+# port@1->lan2 / port@2->lan3 / port@3->lan4 / port@6->lan1，port@0 不建 netdev。
+for pair in "1 lan2" "2 lan3" "3 lan4" "6 lan1"; do
+  p="${pair%% *}"; l="${pair##* }"
+  if grep -A3 "port@$p {" "$DTS" | grep -q "label = \"$l\""; then
+    ok "H10 DTS port@$p -> $l"
+  else
+    bad "H10 DTS port@$p label != $l（与上游 PT1500-H10 实测映射不符）"
+  fi
+done
+! grep -q 'port@0 {' "$DTS" \
+  && ok "H10 DTS 未建 port@0（MDIO 1 未引到面板）" \
+  || bad "H10 DTS 建了 port@0 —— 本板 3 个千兆口走 MDIO 2/3/4"
+# 2.5G 必须是 port@6 + 2500base-x + serdes
+grep -q 'port@6' "$DTS" \
+  && ok "H10 DTS 2.5G 口建在 port@6（外置 RTL8221B 的 NI 端口）" \
+  || bad "H10 DTS 缺 port@6（2.5G 口无处安放）"
+grep -q 'phy-mode = "2500base-x"' "$DTS" \
+  && ok "H10 DTS 2.5G 口 phy-mode=2500base-x" \
+  || bad "H10 DTS 2.5G 口缺 phy-mode=2500base-x（链路上不到 2.5G）"
+grep -q 'phys = <&serdes>' "$DTS" \
+  && ok "H10 DTS 2.5G 口 phys=<&serdes>（ni_port.c 拿得到 serdes lane）" \
+  || bad "H10 DTS 2.5G 口缺 phys=<&serdes>（MAC 不会加 MAC_2500FD）"
+grep -q 'realtek,hisgmii' "$DTS" \
+  && ok "H10 DTS 2.5G PHY 节点带 realtek,hisgmii（专用驱动才会绑定）" \
+  || bad "H10 DTS 缺 realtek,hisgmii（RTL8221B 退化到通用 C45 PHY）"
+grep -q 'realtek,serdes-option-mode = <1>' "$DTS" \
+  && ok "H10 DTS 2.5G PHY 带 serdes-option-mode=1（切 HiSGMII）" \
+  || bad "H10 DTS 缺 realtek,serdes-option-mode（RTL8221B SerDes 不切 HiSGMII）"
+# 2.5G PHY 必须在 MDIO 6（真机 ext_gphy: port_mapping_phyAddr = <0x06 0x06>）
+grep -q 'ethernet-phy@6' "$DTS" \
+  && ok "H10 DTS 2.5G PHY 在 MDIO 地址 6（与真机 ext_gphy 一致）" \
+  || bad "H10 DTS 2.5G PHY 不在 MDIO 6（与真机 ext_gphy 不符）"
+# USB3 VBUS：真机 usbphy@f432b000 的 usb-vbus-gpio = <0x30 0x04 0x00>
+grep -q 'usb-vbus-gpios = <&gpio_bank3 4 GPIO_ACTIVE_HIGH>' "$DTS" \
+  && ok "H10 DTS 已配 USB3 VBUS GPIO（bank3 pin4）" \
+  || bad "H10 DTS 缺 USB3 VBUS gpio（USB3 口不供电）"
+# fitblk 门闩
+grep -q 'u-boot,version = "2026.07"' "$DTS" \
+  && ok "H10 DTS chosen/u-boot,version = 2026.07（fitblk 注册门闩）" \
+  || bad "H10 DTS u-boot,version 不是 2026.07（fitblk 可能不注册）"
 # 旧方案残留必须清干净
 [ ! -e scripts/overlay-rtw89.sh ] && [ ! -d board/rtw89 ] && [ ! -d board/wifi ] \
   && ok "旧 rtw89 注入资产已移除（overlay-rtw89/board/rtw89/board/wifi）" \
@@ -480,15 +526,36 @@ grep -q 'pon_factory' "$INIT" && grep -q 'bosa-calibration.bin' "$INIT" \
 sh -n "$INIT" && ok "tyfza1-factory 语法检查通过" || bad "tyfza1-factory 语法错误"
 
 # ---------------------------------------------------------------
-sec "7b. R10 端口命名与面板灯（2026-11-14 真机逐口验证的接线修正）"
+sec "7b. H10 端口命名与面板灯"
 # 2026-11-25 纯 refactor：Taurus NI 驱动直接读 DTS 的 label 属性命名端口，
 # 不再需要旧的 xram "index = 4 - port" 内核补丁（上游已删该文件）。
-grep -q 'label = "lan1"' board/dts/rtl9617c-pt1570-r10.dts \
-  && grep -q 'label = "lan4"' board/dts/rtl9617c-pt1570-r10.dts \
-  && ok "R10 端口按 DTS label 命名（lan1..lan4=面板 LAN1..LAN4）" \
-  || bad "R10 DTS 缺端口 label（Taurus NI 驱动靠它命名）"
-test -f files/etc/uci-defaults/96-pt1570-r10-leds \
-  && ok "R10 面板灯纠正脚本在位" || bad "缺 96-pt1570-r10-leds"
+# H10 的 label 断言已在第 7 节做（lan1..lan4），这里只查灯脚本与绑定内容。
+test -f files/etc/uci-defaults/96-pt1570-h10-leds \
+  && ok "H10 面板灯纠正脚本在位" || bad "缺 96-pt1570-h10-leds"
+# 三个千兆灯：LED_EPHY1->lan2, LED_EPHY2->lan3, LED_EPHY3->lan4
+# （面板 1 = 2.5G，灯由 RTL8221B 自己的 LED 引擎驱动，不走 GPIO）
+grep -q 'bind_led led_lan2 lan2 LAN2 1' files/etc/uci-defaults/96-pt1570-h10-leds \
+  && grep -q 'bind_led led_lan3 lan3 LAN3 2' files/etc/uci-defaults/96-pt1570-h10-leds \
+  && grep -q 'bind_led led_lan4 lan4 LAN4 3' files/etc/uci-defaults/96-pt1570-h10-leds \
+  && ok "H10 面板灯绑定正确（EPHY1->lan2 / EPHY2->lan3 / EPHY3->lan4）" \
+  || bad "96-pt1570-h10-leds 的灯->网口绑定不符（面板 2/3/4 应为 lan2/lan3/lan4）"
+# 上游 board.d/01_leds 没有 youhua,pt1570-h10 分支 -> 灯段必须由本脚本从零创建，
+# 否则三个千兆口的链路灯永远不亮（没有任何 UCI 灯段）。
+grep -q 'uci set "system.\$sec.name=' files/etc/uci-defaults/96-pt1570-h10-leds \
+  && grep -q 'uci set "system.\$sec.trigger=netdev"' files/etc/uci-defaults/96-pt1570-h10-leds \
+  && ok "H10 灯段从零创建（name/sysfs/trigger/dev 全写）" \
+  || bad "96-pt1570-h10-leds 没有创建 UCI 灯段 —— 上游 01_leds 无本板分支，灯不会亮"
+# ⚠️ 必须先声明段类型（uci set system.$sec=led），再写 option。
+#    真机验证（ImmortalWrt 6.18.65, busybox uci）：没有 `config led` 段时
+#      uci set system.led_lan2.name=LAN2 -> "uci: Invalid argument"，退出码 1
+#    少了这一句灯段会**静默丢失**（-q 还会吞掉报错），三个千兆灯永远不亮。
+grep -q 'uci set "system.\$sec=led"' files/etc/uci-defaults/96-pt1570-h10-leds \
+  && ok "H10 灯段先声明类型（uci set system.\$sec=led）—— 缺了灯段会静默丢失" \
+  || bad "96-pt1570-h10-leds 未声明灯段类型 —— uci set 会报 Invalid argument，灯段丢失"
+# LED_EPHY0 是 2.5G 口的灯，归 RTL8221B PHY 侧驱动，不能绑成 GPIO 灯
+! grep -qE 'bind_led[^\n]*LED_EPHY0' files/etc/uci-defaults/96-pt1570-h10-leds \
+  && ok "未误绑 LED_EPHY0（2.5G 灯归 PHY 侧）" \
+  || bad "96-pt1570-h10-leds 误绑 LED_EPHY0"
 # 默认 WAN 已按用户要求彻底去掉（pon0.1101 + PPPoE + PON FE 三项全无）：
 # 本机 95 脚本必须不存在，且 apply-board.sh 必须在编译时删掉上游 90 脚本，
 # 否则上游 90 会在首次开机写出 pon0.3961 + PPPoE 的默认 WAN。
@@ -503,19 +570,20 @@ grep -q '90-tyfza1-pon-wan' scripts/apply-board.sh \
 # ---------------------------------------------------------------
 sec "7d. 系统内升级（纯 refactor：platform.sh 已自带 fit_do_upgrade）"
 # 2026-11-25：refactor 的 platform.sh 已用 fit_do_upgrade + RAMFS_COPY_BIN 带
-# fitblk/fit_check_sign，本仓库 apply-board.sh 只需加 R10 机型白名单，不再注入
+# fitblk/fit_check_sign，本仓库 apply-board.sh 只需加 H10 机型白名单，不再注入
 # 升级流程，也没有 H10 pt1500-fip.sh 覆盖问题（上游已删该脚本）。
 grep -q 'fit_do_upgrade "$1"' scripts/apply-board.sh \
   && ok "apply-board.sh 仍断言 platform.sh 用 fit_do_upgrade" \
   || bad "apply-board.sh 缺 fit_do_upgrade 断言（系统内升级会失败）"
 grep -qF 'tianyi,tyfza1-2p5g|\\' scripts/apply-board.sh \
-  && grep -qF 'youhua,pt1570-r10)' scripts/apply-board.sh \
+  && grep -qF 'youhua,pt1570-h10)' scripts/apply-board.sh \
   && ! grep -qF "out.append(f'{indent}{name} |" scripts/apply-board.sh \
-  && ok "apply-board.sh 注入合法 R10 case 分支（check + upgrade）" \
+  && ok "apply-board.sh 注入合法 H10 case 分支（check + upgrade）" \
   || bad "apply-board.sh 未注入合法 platform.sh 白名单（旧写法会生成伪 case 分支）"
-grep -q '4xGE, UBI' board/dts/rtl9617c-pt1570-r10.dts \
-  && ok "概览标记 UBI（区别于旧固件 FIT ABI，看型号即知升级是否生效）" \
-  || bad "DTS model 缺 UBI 概览标记"
+grep -q '2.5GE + 3xGE' board/dts/rtl9617c-pt1570-h10.dts \
+  && grep -q 'UBI' board/dts/rtl9617c-pt1570-h10.dts \
+  && ok "概览标记 UBI + 2.5GE/3xGE（看型号即知板型与升级是否生效）" \
+  || bad "DTS model 缺 UBI / 2.5GE+3xGE 概览标记"
 
 # ---------------------------------------------------------------
 sec "7e/7f. WiFi 链路口径（旧 symlink/ITB 资产已清，保留在用项）"
@@ -527,11 +595,11 @@ sec "7e/7f. WiFi 链路口径（旧 symlink/ITB 资产已清，保留在用项�
 [ ! -f files/etc/modules.d/50-rtl-ax-ap ] \
   && ok "旧 rtl_ax_ap 模块加载项已移除" \
   || bad "50-rtl-ax-ap 仍在（会 modprobe 不存在的 rtl_ax_ap）"
-grep -q 'PT1570-R10-5G-' files/etc/uci-defaults/92-pt1570-r10-wifi-default \
-  && grep -q 'PT1570-R10-' files/etc/uci-defaults/92-pt1570-r10-wifi-default \
+grep -q 'PT1570-H10-5G-' files/etc/uci-defaults/92-pt1570-h10-wifi-default \
+  && grep -q 'PT1570-H10-' files/etc/uci-defaults/92-pt1570-h10-wifi-default \
   && ok "首启双频 SSID 由 LAN MAC 生成" || bad "92-wifi-default 缺 SSID 派生逻辑"
-for s in 92-pt1570-r10-wifi-default 92-pt1570-r10-wireless-country \
-         97-pt1570-r10-wifi24 98-pt1570-r10-wifi-stability; do
+for s in 92-pt1570-h10-wifi-default 92-pt1570-h10-wireless-country \
+         97-pt1570-h10-wifi24 98-pt1570-h10-wifi-stability; do
   ! grep -qE 'pon0\.|pppoe|PPPoE|interface .*wan' "files/etc/uci-defaults/$s" \
     && ok "$s 无默认 WAN 注入" || bad "$s 混入了默认 WAN 配置"
 done
@@ -542,11 +610,13 @@ sec "7g. 5G 法规域 regdb（2026-11-21：缺签名 = 5G 永远不广播）"
 # -> 5G 信道全 NO-IR -> hostapd 起 5G AP 失败。必须带正确签名的 db+p7s。
 RD=files/lib/firmware/regulatory.db
 RDP=files/lib/firmware/regulatory.db.p7s
-[ "$(stat -c %s "$RD" 2>/dev/null)" = "6348" ] \
+# 文件大小用 wc -c 取（BusyBox 路由器上没有 stat -c；CI runner 两者都有）。
+file_size() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
+[ "$(file_size "$RD")" = "6348" ] \
   && [ "$(md5sum "$RD" 2>/dev/null | cut -d' ' -f1)" = "f90f67fbb0bc2f8490c8266557630e92" ] \
   && ok "regulatory.db 含 CN 规则（6348B, md5 校验）" \
   || bad "regulatory.db 缺失/损坏（5G 会因 NO-IR 起不来）"
-[ "$(stat -c %s "$RDP" 2>/dev/null)" = "1085" ] \
+[ "$(file_size "$RDP")" = "1085" ] \
   && [ "$(md5sum "$RDP" 2>/dev/null | cut -d' ' -f1)" = "37d15dd7840f35213ce48f59250c8c6a" ] \
   && ok "regulatory.db.p7s 签名在位（内核验证 regdb 必需）" \
   || bad "regulatory.db.p7s 缺失/损坏（regdb 会被判 invalid）"
@@ -565,20 +635,20 @@ sh -n files/etc/init.d/wifi-regdom 2>/dev/null \
 # ---------------------------------------------------------------
 sec "8. 源码树注入深度校验（可选，WRT=源码树时执行）"
 if [ -n "${WRT:-}" ] && [ -d "$WRT/target/linux/rtl9617c" ]; then
-  test -f "$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1570-r10.dts" \
-    && ok "WRT 已注入 R10 DTS" || bad "WRT 缺 R10 DTS"
-  grep -q "SUPPORTED_DEVICES += youhua,pt1570-r10" \
+  test -f "$WRT/target/linux/rtl9617c/dts/rtl9617c-pt1570-h10.dts" \
+    && ok "WRT 已注入 H10 DTS" || bad "WRT 缺 H10 DTS"
+  grep -q "SUPPORTED_DEVICES += youhua,pt1570-h10" \
        "$WRT/target/linux/rtl9617c/image/Makefile" \
     && ok "image/Makefile 已注入机型" || bad "image/Makefile 未注入机型"
-  n_wrt_board=$(grep -cE '^[[:space:]]*youhua,pt1570-r10\)$' \
+  n_wrt_board=$(grep -cE '^[[:space:]]*youhua,pt1570-h10\)$' \
        "$WRT/target/linux/rtl9617c/base-files/lib/upgrade/platform.sh" || true)
   [ "$n_wrt_board" -eq 2 ] \
     && ok "sysupgrade 白名单已注入（check + upgrade 两处合法 case）" \
-    || bad "platform.sh 合法 R10 case 分支 $n_wrt_board 处（应为 2）"
-  ! grep -qE '^[[:space:]]*youhua,pt1570-r10[[:space:]]*\|' \
+    || bad "platform.sh 合法 H10 case 分支 $n_wrt_board 处（应为 2）"
+  ! grep -qE '^[[:space:]]*youhua,pt1570-h10[[:space:]]*\|' \
        "$WRT/target/linux/rtl9617c/base-files/lib/upgrade/platform.sh" \
     && ok "platform.sh 无伪 case 分支" \
-    || bad "platform.sh 仍有 youhua,pt1570-r10 | 伪分支（Web 升级会失败）"
+    || bad "platform.sh 仍有 youhua,pt1570-h10 | 伪分支（Web 升级会失败）"
   grep -q 'fit_do_upgrade "$1"' \
        "$WRT/target/linux/rtl9617c/base-files/lib/upgrade/platform.sh" \
     && ok "platform.sh 已升级为 fit_do_upgrade 流程" \
@@ -605,7 +675,7 @@ fi
 
 # ---------------------------------------------------------------
 sec "8. 真机回归修复（2026-11-26：EEE 关断 + 2.4G 默认值）"
-grep -q 'PT1570-R10: EEE/LPI disabled' scripts/patch-upstream.sh \
+grep -q 'PT1570-H10: EEE/LPI disabled' scripts/patch-upstream.sh \
   && grep -q 'NI_EEE_DISABLED=True' scripts/patch-upstream.sh \
   && grep -q 'lpi_capabilities' scripts/patch-upstream.sh \
   && ok "patch-upstream.sh 从 MAC 能力层关闭 EEE/LPI（四口 Link flap）" \

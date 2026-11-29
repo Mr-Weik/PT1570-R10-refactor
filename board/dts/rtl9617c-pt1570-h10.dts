@@ -1,0 +1,551 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Youhua PT1570-H10 — RTL9617C, 2.5GE + 3xGE, 10G EPON, dual-band WiFi.
+//
+// 2026-11-29 由 PT1570-R10 DTS 改写为 H10 专用板级描述。
+//
+// === 真机硬件依据（全部来自 PT1570-H10 实物导出，不是推测）===
+//   * pt1570_h10_dump/gpio_debug.txt  -> 全部 GPIO 归属与极性
+//   * pt1570_h10_dump/lsmod.txt       -> extGphy + rtl8221b 在载
+//   * pt1570_h10_dump/leds_list.txt   -> LED_EPHY0..3 / LED_8221B_P6_0..2
+//   * pt1570_h10.dts (device-tree_raw) -> 原始 DT 明文
+//   * lyq1996/rtl9617c-uboot
+//     arch/arm/dts/rtl9617c-youhua-pt1570-h10-cu-2p5g.dts
+//     -> 官方 H10-CU 2.5G 板级接线：p0-phy-config=<1 0> p1=<2 0>
+//        p2=<3 0> p3=<4 0>，即 4 个内部 GPHY 在 MDIO 1..4。
+//
+// === 面板接线（用户 2026-11-29 确认）===
+//   面板共 5 个 RJ45：1 = 2.5G，2/3/4 = 千兆，5 = 灰色单独标识的电话口(FXS)。
+//   所以：外置 RTL8221B 2.5G 占用面板 "1"，内部 GPHY 提供 "2/3/4" 三个千兆口。
+//
+// === 端口 ↔ 面板映射（依据上游已实测的同族板级定义）===
+//   SoC NI port1 (MDIO 2)  -> 面板 2   (label "lan2")
+//   SoC NI port2 (MDIO 3)  -> 面板 3   (label "lan3")
+//   SoC NI port3 (MDIO 4)  -> 面板 4   (label "lan4")
+//   SoC NI port0 (MDIO 1)  -> 未引到面板（PCB 上不接），不建 netdev
+//   SoC NI port6 (MDIO 6)  -> 面板 1   (label "lan1")  = RTL8221B 2.5G
+//
+//   依据：
+//   * lyq1996/rtl9617c-openwrt refactor
+//     target/linux/rtl9617c/dts/rtl9617c-pt1500-h10-2p5g.dts
+//     -> 同为「友华 H10 + 外置 2.5G」的板级定义，用的正是
+//        port@1->lan2 / port@2->lan3 / port@3->lan4 / port@6->lan1，
+//        且 port@0（MDIO 1）不建 netdev。与本板同为 H10 系列、同为
+//        「2.5G + 3×GE」，是唯一有真机验证的同族参照。
+//   * lyq1996/rtl9617c-uboot board/youhua/pt1570-h10-cu/desc-2p5g.c
+//     -> 面板灯物理顺序（真机 2026-11-14 逐位确认）：
+//        #6 千兆口4 = LED_EPHY3 (pin0)
+//        #7 千兆口3 = LED_EPHY2 (pin1)
+//        #8 千兆口2 = LED_EPHY1 (pin3)
+//        #9 2.5G口  = LED_EPHY0 (pin4, RTL8221B 自带灯)
+//     即面板 2/3/4 依次对应 LED_EPHY1/2/3，与上面 lan2/lan3/lan4 一致。
+//   * 真机 device-tree_raw/ext_gphy: port_mapping_phyAddr = <0x06 0x06>
+//     -> 外置 PHY 在 MDIO 6 且映射到 SoC port 6。
+//
+//   ⚠️ 仍建议首次刷机后逐口插线复核：`ip -br link` 看 netdev 名，
+//   再逐口插网线看哪盏灯亮。若对不上，只改本文件这四个 label
+//   与 files/etc/uci-defaults/96-pt1570-h10-leds 里同一张表即可。
+//
+// === LED GPIO（真机 gpio_debug.txt 逐条核对）===
+//   bank0 pin0  LED_EPHY3  LOW    bank0 pin10 LOS          LOW
+//   bank0 pin1  LED_EPHY2  LOW    bank0 pin11 PWR_G        HIGH
+//   bank0 pin2  LED_PPP_G  LOW    bank0 pin12 FXS          HIGH
+//   bank0 pin3  LED_EPHY1  LOW    bank3 pin3  btn,wifi    LOW
+//   bank0 pin4  LED_EPHY0  LOW    bank3 pin7  btn,led     LOW
+//   bank0 pin5  LED_WPS_G  HIGH   bank3 pin4  usb-vbus    HIGH
+//   bank0 pin6  LED_USB1   LOW    bank3 pin5  pcie0 PERST# LOW
+//   bank0 pin7  LED_USB0   HIGH   bank3 pin6  pcie1 PERST# LOW
+//   bank0 pin8  btn,reset  LOW    bank4 pin0  xgphy reset HIGH
+//   bank0 pin9  LED_PON    LOW
+//
+//   LED_EPHY0 (pin4) 是 2.5G 口的灯，但它是 RTL8221B 的 LED0 引脚
+//   （板载 PHY 侧驱动），不是 SoC GPIO 灯；上游 H10-CU 板级说明也把它
+//   标成 "RTL8221B PHY (long off)"。所以本 DTS 不给它建 GPIO 灯节点，
+//   而是在 phy_2p5g 的 leds 子节点里描述，由 netdev 触发器点亮。
+//   LED_EPHY1/2/3 才是三个千兆口的 SoC GPIO 灯。
+//
+// === 2.5G 链路要点（缺一不可）===
+//   RTL8221B 走 SoC SerDes S3（phy@7 / s3_sgmii_phy）到 NI port6。
+//   驱动侧 realtek_hisgmii.c 只有在 PHY 节点带 "realtek,hisgmii" 时才绑定
+//   （rtl8221b_hisgmii_match_phy_device 读 of_property_read_bool），
+//   并且 "realtek,serdes-option-mode = <1>" 会把 RTL8221B 的 SerDes 切到
+//   HiSGMII 模式；NI 侧必须 phy-mode = "2500base-x" + phys = <&serdes>，
+//   否则 ni_port.c 里 `port->serdes` 为空，MAC 能力不会加 MAC_2500FD，
+//   链路最高只能跑到 1G。
+/dts-v1/;
+
+#include "rtk-taurus.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/leds/common.h>
+
+/ {
+	model = "Youhua PT1570-H10 (RTL9617C, 2.5GE + 3xGE, 10G EPON, UBI)";
+	compatible = "youhua,pt1570-h10", "realtek,rtl9617c";
+
+	aliases {
+		serial0 = &uart0;
+		i2c0 = &i2c0;
+		led-boot = &led_power;
+		led-failsafe = &led_power;
+		led-running = &led_power;
+		led-upgrade = &led_power;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		// root=/dev/fit0 + u-boot,version gate: FIT rootfs is self-contained,
+		// independent of the bootloader injecting a root= bootarg (the stock
+		// qwe-qaq U-Boot does not). /dev/fit0 (not fitblk0) is the block device
+		// exported by the uImage.FIT subimage block driver; see 510/511 patches.
+		//
+		// u-boot,version 是 fitblk 驱动的注册门闩
+		// (of_get_property(of_chosen, "u-boot,version"))，必须与实际刷入的
+		// U-Boot 版本一致。H10-CU 2.5G 对应 lyq1996/rtl9617c-uboot 的
+		// youhua-pt1570-h10-cu-2p5g，版本 2026.07。
+		u-boot,version = "2026.07";
+		bootargs = "earlycon console=ttyS0,115200n8 loglevel=7 clk_ignore_unused maxcpus=4 root=/dev/fit0 rootwait rootfstype=squashfs";
+		rootdisk = <&ubi_rootdisk>;
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0 0 0 0x20000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		lan_deepq: lan-deepq@c000000 {
+			reg = <0 0x0c000000 0 0x01500000>;
+		};
+		tz-smc@eeff000 {
+			reg = <0 0x0eeff000 0 0x1000>;
+			no-map;
+		};
+		ramoops@ff80000 {
+			compatible = "ramoops";
+			reg = <0 0x0ff80000 0 0x40000>;
+			record-size = <0x10000>;
+			console-size = <0x10000>;
+			pmsg-size = <0x10000>;
+		};
+		tz@ffc0000 {
+			reg = <0 0x0ffc0000 0 0x40000>;
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		internet {
+			label = "LED_PPP_G";
+			gpios = <&gpio_bank0 2 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+		los {
+			label = "LED_LOS";
+			gpios = <&gpio_bank0 10 GPIO_ACTIVE_LOW>;
+		};
+		pon {
+			label = "LED_PON";
+			gpios = <&gpio_bank0 9 GPIO_ACTIVE_LOW>;
+		};
+		led_power: power {
+			label = "LED_PWR_G";
+			gpios = <&gpio_bank0 11 GPIO_ACTIVE_HIGH>;
+			default-state = "on";
+		};
+		phone {
+			label = "LED_FXS";
+			gpios = <&gpio_bank0 12 GPIO_ACTIVE_HIGH>;
+		};
+		usb0 {
+			label = "LED_USB0";
+			gpios = <&gpio_bank0 7 GPIO_ACTIVE_HIGH>;
+		};
+		usb1 {
+			label = "LED_USB1";
+			gpios = <&gpio_bank0 6 GPIO_ACTIVE_LOW>;
+		};
+		wps {
+			label = "LED_WPS_G";
+			gpios = <&gpio_bank0 5 GPIO_ACTIVE_HIGH>;
+		};
+		// 三个千兆口的链路灯（面板 2/3/4 -> LED_EPHY1/2/3）。
+		// 依据上游 H10-CU 板级 desc-2p5g.c 的面板物理顺序：
+		//   #8 千兆口2 = LED_EPHY1 (pin3)
+		//   #7 千兆口3 = LED_EPHY2 (pin1)
+		//   #6 千兆口4 = LED_EPHY3 (pin0)
+		// 面板 1（2.5G）的灯由 RTL8221B 自己的 LED 引擎驱动
+		// (phy_2p5g 的 leds 子节点 + netdev 触发)，不是 GPIO 灯；
+		// LED_EPHY0 (pin4) 同理属于 PHY 侧，故此处不建 GPIO 节点。
+		lan2 {
+			label = "LED_EPHY1";
+			gpios = <&gpio_bank0 3 GPIO_ACTIVE_LOW>;
+		};
+		lan3 {
+			label = "LED_EPHY2";
+			gpios = <&gpio_bank0 1 GPIO_ACTIVE_LOW>;
+		};
+		lan4 {
+			label = "LED_EPHY3";
+			gpios = <&gpio_bank0 0 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		btn-reset {
+			label = "reset";
+			linux,code = <KEY_RESTART>;
+			gpios = <&gpio_bank0 8 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+		btn-wifi {
+			label = "rfkill";
+			linux,code = <KEY_RFKILL>;
+			gpios = <&gpio_bank3 3 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+		lights-toggle {
+			label = "lights-toggle";
+			linux,code = <KEY_LIGHTS_TOGGLE>;
+			gpios = <&gpio_bank3 7 GPIO_ACTIVE_LOW>;
+			debounce-interval = <60>;
+		};
+	};
+};
+
+&gpio0 {
+	status = "okay";
+};
+
+&i2c0 {
+	status = "okay";
+
+	bosa0: optical-front-end@51 {
+		compatible = "realtek,rtl9617c-bosa";
+		reg = <0x51>;
+		nvmem-cells = <&bosa_calibration>;
+		nvmem-cell-names = "calibration";
+	};
+};
+
+&mdio {
+	status = "okay";
+
+	// 内部 GPHY：MDIO 1..4。MDIO 1 (port0) 在本板未引到面板，不建 netdev，
+	// 但节点保留（MDIO 枚举需要连续地址，且上游同族 DTS 也这么写）。
+	phy1: ethernet-phy@1 {
+		reg = <1>;
+	};
+
+	phy2: ethernet-phy@2 {
+		reg = <2>;
+	};
+
+	phy3: ethernet-phy@3 {
+		reg = <3>;
+	};
+
+	phy4: ethernet-phy@4 {
+		reg = <4>;
+	};
+
+	// 外置 RTL8221B 2.5G PHY（MDIO 6）。真机 lsmod 可见 rtl8221b 在载，
+	// device-tree_raw/ext_gphy 的 port_mapping_phyAddr = <0x06 0x06> 也确认
+	// 端口 6 -> MDIO 地址 6。
+	//
+	// ⚠️ realtek,hisgmii 与 realtek,serdes-option-mode = <1> 必须写：
+	// 前者让 realtek_hisgmii.c 接管这颗 PHY（否则掉到通用 C45 PHY，
+	// 无 2.5G 能力），后者把 RTL8221B SerDes 切到 HiSGMII 模式。
+	//
+	// 不写 reset-gpios：真机 XGPHY 复位脚是 gpio_bank4 0（高有效=未复位，
+	// gpio_debug.txt 显示 gpio-128 "out hi"），Taurus 树没有 linux,gpio-reset
+	// 节点来驱动它，写反了会把 PHY 锁在复位态。
+	phy_2p5g: ethernet-phy@6 {
+		compatible = "ethernet-phy-ieee802.3-c45";
+		reg = <6>;
+		realtek,hisgmii;
+		realtek,serdes-option-mode = <1>;
+
+		// 对应真机 LED_8221B_P6_0/1/2（2.5G 口的 PHY 自带灯）
+		leds {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			led@0 {
+				reg = <0>;
+				color = <LED_COLOR_ID_BLUE>;
+				function = LED_FUNCTION_LAN;
+				active-low;
+			};
+		};
+	};
+};
+
+&ni {
+	memory-region = <&lan_deepq>;
+	nvmem-cells = <&base_mac 0>;
+	nvmem-cell-names = "mac-address";
+	status = "okay";
+
+	ethernet-ports {
+		// 面板 2：SoC port1（MDIO 2）-> 内部 GPHY
+		port@1 {
+			reg = <1>;
+			label = "lan2";
+			nvmem-cells = <&base_mac 2>;
+			nvmem-cell-names = "mac-address";
+			phy-mode = "internal";
+			phy-handle = <&phy2>;
+		};
+		// 面板 3：SoC port2（MDIO 3）-> 内部 GPHY
+		port@2 {
+			reg = <2>;
+			label = "lan3";
+			nvmem-cells = <&base_mac 3>;
+			nvmem-cell-names = "mac-address";
+			phy-mode = "internal";
+			phy-handle = <&phy3>;
+		};
+		// 面板 4：SoC port3（MDIO 4）-> 内部 GPHY
+		port@3 {
+			reg = <3>;
+			label = "lan4";
+			nvmem-cells = <&base_mac 4>;
+			nvmem-cell-names = "mac-address";
+			phy-mode = "internal";
+			phy-handle = <&phy4>;
+		};
+		// 面板 1：SoC port6 = 外置 RTL8221B 2.5G。
+		// phys = <&serdes> 是 ni_port.c 里 `port->serdes` 的来源；
+		// 没有它 MAC 能力不会加 MAC_2500FD，链路只能跑 1G。
+		port@6 {
+			reg = <6>;
+			label = "lan1";
+			nvmem-cells = <&base_mac 1>;
+			nvmem-cell-names = "mac-address";
+			phy-mode = "2500base-x";
+			phy-handle = <&phy_2p5g>;
+			phys = <&serdes>;
+		};
+	};
+};
+
+&pcie0 {
+	// 板载 8852CE 的 PERST#：不释放复位时链路停在 POLL_COMPLIANCE，
+	// 卡不会被枚举，也就没有 phy0/wlan0。上层 tianyi DTS 同样配置。
+	reset-gpios = <&gpio_bank3 5 GPIO_ACTIVE_LOW>;
+	// 上游 cd75278 起 pcie-taurus 支持把父中断绑到指定 CPU（irq_set_affinity）。
+	// 5G/2.4G 两路 WiFi 的 MSI 都挂在各自控制器父中断上，默认全在 CPU0；
+	// 绑开后中断处理离开 CPU0，转发/软中断不再和协议栈挤一个核。
+	// 属性缺失时驱动记 irq_affinity=-1 直接跳过，所以不写也能启动。
+	irq-affinity = <1>;
+	status = "okay";
+};
+
+&pcie0_port {
+	// 5 GHz RTL8852CE. AP firmware + RFE54 tables come from the upstream
+	// mac80211 backport patches (100-103) and rtl8852ce-ap-firmware package.
+	wifi5g: wifi@0,0 {
+		compatible = "pci10ec,c852";
+		reg = <0x0000 0 0 0 0>;
+		realtek,ap-firmware;
+		realtek,rfe-type = <54>;
+		ieee80211-freq-limit = <5150000 5900000>;
+		nvmem-cells = <&wifi_cal_radio0>;
+		nvmem-cell-names = "wifi-calibration";
+	};
+};
+
+&pcie1 {
+	// 板载 8192XBE 的 PERST#
+	reset-gpios = <&gpio_bank3 6 GPIO_ACTIVE_LOW>;
+	// 见 pcie0：父中断绑到 CPU2（与 tianyi 板 DTS 同策略，避开 CPU0）。
+	irq-affinity = <2>;
+	status = "okay";
+};
+
+&pcie1_port {
+	// 2.4 GHz RTL8192XBE. eFEM (RFE54) —— 板上是外置 FEM（旧固件表集里的
+	// RFE54/RTK66287 就是这颗 PA+LNA 模组），不是内置 PA 的 iFEM。
+	//
+	// 为什么不能写 50：rtw8192xb_rfe_gpio() 里只有 rfe_type > 50 才会把
+	// PAPE（PA 使能）/ TRSW（TX-RX 开关）/ LNAON 路由到引脚，50 分支一条
+	// GPIO 都不配。写上 50 时外置 FEM 的 T/R 开关永远停在接收侧、PA 使能
+	// 悬空，实测表现就是：RX 正常（扫到 -60dBm 邻居 AP）、hostapd
+	// AP-ENABLED、txpower 20dBm、驱动侧 tx_packets 也在涨，但手机贴着
+	// 天线也搜不到 SSID —— 帧出了 MAC，没有一级放大送出去。
+	//
+	// 历史教训：2026-11-26 曾据"旧厂商固件用 RFE50/PON_2G 表"改写过 50，
+	// 但那份固件同时带了 RFE50 和 RFE54 两套表（厂商一套固件覆盖多个板型），
+	// 不能反推本板型号。真机结果证明 50 是错的。
+	// realtek,rfe-type 会覆盖芯片 efuse，所以日志里的 RFE 值来自这里。
+	wifi2g: wifi@0,0 {
+		compatible = "pci10ec,0192";
+		reg = <0x0000 0 0 0 0>;
+		realtek,rfe-type = <54>;
+		nvmem-cells = <&wifi_cal_radio1>;
+		nvmem-cell-names = "wifi-calibration";
+	};
+};
+
+&pon {
+	status = "okay";
+	nvmem-cells = <&epon_mac 0>, <&base_mac 0>, <&pon_sn>;
+	nvmem-cell-names = "mac-address", "base-mac", "pon-serial";
+	realtek,optical-front-end = <&bosa0>;
+	tx-disable-gpios = <&gpio_bank0 15 GPIO_ACTIVE_HIGH>;
+	realtek,burst-polarity = <0>;
+	realtek,los-invert = <0>;
+	realtek,uni-ports = /bits/ 8 <3 2 1 0>;
+};
+
+&qspi {
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <4>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "boot";
+				reg = <0x0 0x200000>;
+				read-only;
+			};
+			partition@280000 {
+				label = "env";
+				reg = <0x280000 0x40000>;
+			};
+			partition@2c0000 {
+				label = "env2";
+				reg = <0x2c0000 0x40000>;
+			};
+			partition@300000 {
+				label = "static_conf";
+				reg = <0x300000 0x40000>;
+			};
+
+			ubi_partition: partition@340000 {
+				label = "ubi_device";
+				reg = <0x340000 0xf5c0000>;
+				compatible = "linux,ubi";
+				// Rootfs_data overlay needs this volume writable. refactor's
+				// rtk-taurus.dtsi does not mark partitions read-only, so no
+				// /delete-property/ read-only override is needed here.
+
+				volumes {
+					ubi_rootdisk: ubi-volume-fit {
+						volname = "fit";
+					};
+
+					ubi_factory: ubi-volume-factory {
+						volname = "factory";
+
+						nvmem-layout {
+							compatible = "fixed-layout";
+							#address-cells = <1>;
+							#size-cells = <1>;
+
+							base_mac: mac-address@1000 {
+								compatible = "mac-base";
+								reg = <0x1000 0x6>;
+								#nvmem-cell-cells = <1>;
+							};
+
+							mac_count: mac-count@1006 {
+								reg = <0x1006 0x4>;
+							};
+
+							epon_mac: mac-address@1010 {
+								compatible = "mac-base";
+								reg = <0x1010 0x6>;
+								#nvmem-cell-cells = <1>;
+							};
+
+							pon_sn: pon-serial@1020 {
+								reg = <0x1020 0x10>;
+							};
+
+							device_sn: device-serial@1030 {
+								reg = <0x1030 0x20>;
+							};
+
+							wifi_cal_radio0: wifi-calibration@2000 {
+								reg = <0x2000 0x1000>;
+							};
+
+							wifi_cal_radio1: wifi-calibration@3000 {
+								reg = <0x3000 0x1000>;
+							};
+
+							bosa_calibration: bosa-calibration@4000 {
+								reg = <0x4000 0x400>;
+							};
+
+							bosa_olt_calibration: olt-calibration@4800 {
+								reg = <0x4800 0x400>;
+							};
+
+							fpga_image: fpga-image@10000 {
+								reg = <0x10000 0x7e0000>;
+							};
+						};
+					};
+				};
+			};
+		};
+	};
+};
+
+/* SoC TMS sensor reads 12C low per factory xtemp calibration; report raw + 12C */
+&cpu_thermal {
+	deviation = <0xffffd120>;
+};
+
+&serdes {
+	status = "okay";
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&watchdog {
+	reset-on-timeout;
+	delay-reset = <134>;
+	status = "okay";
+};
+
+&usb_hsphy {
+	status = "okay";
+};
+
+&usb_ssphy {
+	// 真机 usbphy@f432b000 的 usb-vbus-gpio = <0x30 0x04 0x00>
+	// (bank3 pin4, 有效高)。缺这行 USB3 口不供电。
+	usb-vbus-gpios = <&gpio_bank3 4 GPIO_ACTIVE_HIGH>;
+	status = "okay";
+};
+
+&usb3 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	usb_port1: port@1 {
+		reg = <1>;
+		#trigger-source-cells = <0>;
+	};
+};
